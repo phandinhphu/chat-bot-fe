@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -13,7 +13,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Pencil, Bot, ChevronDown, ChevronUp, Loader2 } from 'lucide-react';
-import { useModels } from '../../hooks/useConversations';
+import { useProviders, useProviderModels } from '../../hooks/useConversations';
 import { cn } from '@/lib/utils';
 
 const schema = z.object({
@@ -22,7 +22,8 @@ const schema = z.object({
     .min(1, 'Tiêu đề không được để trống')
     .max(100, 'Tiêu đề tối đa 100 ký tự')
     .trim(),
-  modelName: z.string().optional(),
+  provider: z.string().min(1, 'Vui lòng chọn nhà cung cấp AI'),
+  model: z.string().optional(),
   temperature: z
     .preprocess((val) => (val === '' || val === undefined ? undefined : Number(val)), z.number().min(0.0).max(2.0).optional()),
   maxTokens: z
@@ -34,8 +35,8 @@ const schema = z.object({
  * Dialog cấu hình cài đặt và tiêu đề của cuộc trò chuyện.
  * @param {boolean} open
  * @param {Function} onOpenChange
- * @param {{ id: string|number, title: string, modelName?: string, temperature?: number, maxTokens?: number, promptTemplate?: string } | null} conversation
- * @param {Function} onRename - Callback khi submit (nhận { id, title, modelName, temperature, maxTokens, promptTemplate })
+ * @param {{ id: string|number, title: string, provider?: string, model?: string, temperature?: number, maxTokens?: number, promptTemplate?: string } | null} conversation
+ * @param {Function} onRename - Callback khi submit (nhận { id, title, provider, model, temperature, maxTokens, promptTemplate })
  * @param {boolean} isLoading
  */
 export function RenameConversationDialog({
@@ -45,34 +46,40 @@ export function RenameConversationDialog({
   onRename,
   isLoading,
 }) {
-  const { data: models = [], isLoading: isLoadingModels } = useModels();
+  const { data: providers = [], isLoading: isLoadingProviders } = useProviders();
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   const {
     register,
     handleSubmit,
     reset,
+    setValue,
     watch,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(schema),
     defaultValues: {
       title: '',
-      modelName: '',
+      provider: '',
+      model: '',
       temperature: 0.7,
       maxTokens: '',
       promptTemplate: '',
     },
   });
 
+  const selectedProvider = watch('provider');
   const tempVal = watch('temperature');
+
+  const { data: models = [], isLoading: isLoadingModels } = useProviderModels(selectedProvider);
 
   // Cập nhật giá trị mặc định khi conversation thay đổi hoặc dialog mở
   useEffect(() => {
     if (open && conversation) {
       reset({
         title: conversation.title,
-        modelName: conversation.modelName ?? '',
+        provider: conversation.provider ?? '',
+        model: conversation.model ?? '',
         temperature: conversation.temperature ?? 0.7,
         maxTokens: conversation.maxTokens ?? '',
         promptTemplate: conversation.promptTemplate ?? '',
@@ -81,12 +88,42 @@ export function RenameConversationDialog({
     }
   }, [open, conversation, reset]);
 
+  // Tự động chọn Provider đầu tiên khi providers khả dụng, dialog mở, và chưa có provider nào được chọn
+  useEffect(() => {
+    if (open && providers.length > 0 && !selectedProvider) {
+      const activeProviders = providers.filter(p => p.enabled);
+      if (activeProviders.length > 0) {
+        setValue('provider', activeProviders[0].id);
+      }
+    }
+  }, [open, providers, selectedProvider, setValue]);
+
+  // Cần theo dõi sự thay đổi của provider. Tuy nhiên, khi Dialog mở lên, nếu conversation đã có provider,
+  // ta muốn giữ nguyên model của conversation đó thay vì reset về trống.
+  // Do đó, ta chỉ reset model khi provider thực sự được thay đổi bởi hành động của người dùng sau khi dialog đã mở và nạp xong data cũ.
+  const prevConversationIdRef = useRef(null);
+  const prevProviderRef = useRef(null);
+
+  useEffect(() => {
+    if (open && conversation) {
+      if (prevConversationIdRef.current !== conversation.id) {
+        prevConversationIdRef.current = conversation.id;
+        prevProviderRef.current = conversation.provider;
+      } else if (selectedProvider !== prevProviderRef.current) {
+        // Chỉ reset model khi user thay đổi provider sang một giá trị khác với provider hiện tại của conversation
+        setValue('model', '');
+        prevProviderRef.current = selectedProvider;
+      }
+    }
+  }, [open, conversation, selectedProvider, setValue]);
+
   const onSubmit = (data) => {
     if (!conversation) return;
     onRename({
       id: conversation.id,
       title: data.title,
-      modelName: data.modelName || undefined,
+      provider: data.provider,
+      model: data.model || undefined,
       temperature: data.temperature !== undefined ? data.temperature : undefined,
       maxTokens: data.maxTokens !== undefined ? data.maxTokens : undefined,
       promptTemplate: data.promptTemplate || undefined,
@@ -122,6 +159,48 @@ export function RenameConversationDialog({
             )}
           </div>
 
+          {/* Chọn nhà cung cấp AI */}
+          <div>
+            <label
+              htmlFor="rename-conversation-provider"
+              className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+            >
+              <Bot className="h-3.5 w-3.5" />
+              AI Provider / Nhà cung cấp
+            </label>
+            <div className="relative">
+              <select
+                id="rename-conversation-provider"
+                {...register('provider')}
+                disabled={isLoadingProviders}
+                className="w-full appearance-none rounded-md border border-input bg-background px-3 py-2 pr-8 text-sm text-foreground shadow-sm transition-colors focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20 disabled:opacity-50"
+              >
+                <option value="" disabled hidden>Chọn nhà cung cấp...</option>
+                {isLoadingProviders ? (
+                  <option disabled>Đang tải nhà cung cấp...</option>
+                ) : (
+                  providers
+                    .filter((p) => p.enabled)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.displayName}
+                      </option>
+                    ))
+                )}
+              </select>
+              <div className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center">
+                {isLoadingProviders ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+                )}
+              </div>
+            </div>
+            {errors.provider && (
+              <p className="mt-1 text-xs text-destructive">{errors.provider.message}</p>
+            )}
+          </div>
+
           {/* Chọn mô hình */}
           <div>
             <label
@@ -134,11 +213,11 @@ export function RenameConversationDialog({
             <div className="relative">
               <select
                 id="rename-conversation-model"
-                {...register('modelName')}
-                disabled={isLoadingModels}
+                {...register('model')}
+                disabled={!selectedProvider || isLoadingModels}
                 className="w-full appearance-none rounded-md border border-input bg-background px-3 py-2 pr-8 text-sm text-foreground shadow-sm transition-colors focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20 disabled:opacity-50"
               >
-                <option value="">Mặc định (qwen3:8b)</option>
+                <option value="">Mặc định của nhà cung cấp</option>
                 {isLoadingModels ? (
                   <option disabled>Đang tải mô hình...</option>
                 ) : (

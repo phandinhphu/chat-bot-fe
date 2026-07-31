@@ -144,7 +144,7 @@ export function useChat(conversationId) {
                   localStorage.removeItem('refreshToken');
                   localStorage.removeItem('user');
                   window.dispatchEvent(new Event('auth:logout'));
-                  throw new Error('Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.');
+                  throw new Error('Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.', { cause: refreshErr });
                 }
               }
             }

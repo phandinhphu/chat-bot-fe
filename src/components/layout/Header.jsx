@@ -69,10 +69,11 @@ export function Header({ onMenuToggle }) {
             <h1 className="truncate text-sm font-semibold text-foreground">
               {activeConversation.title}
             </h1>
-            {activeConversation.modelName && (
-              <span className="hidden sm:inline-flex items-center shrink-0 gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+            {(activeConversation.provider || activeConversation.model) && (
+              <span className="hidden sm:inline-flex items-center shrink-0 gap-1 rounded-full border border-border bg-muted px-2.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                 <span className="h-1.5 w-1.5 rounded-full bg-green-500 shrink-0" />
-                {activeConversation.modelName}
+                {activeConversation.provider && `[${activeConversation.provider}] `}
+                {activeConversation.model || 'Mặc định'}
               </span>
             )}
           </>

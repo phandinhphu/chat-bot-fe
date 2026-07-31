@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { MessageSquarePlus, Bot, ChevronDown, ChevronUp, Loader2 } from 'lucide-react';
 import { MAX_CONVERSATIONS } from '../../utils/constants';
-import { useModels } from '../../hooks/useConversations';
+import { useProviders, useProviderModels } from '../../hooks/useConversations';
 import { cn } from '@/lib/utils';
 
 const schema = z.object({
@@ -23,7 +23,8 @@ const schema = z.object({
     .min(1, 'Tiêu đề không được để trống')
     .max(100, 'Tiêu đề tối đa 100 ký tự')
     .trim(),
-  modelName: z.string().optional(),
+  provider: z.string().min(1, 'Vui lòng chọn nhà cung cấp AI'),
+  model: z.string().optional(),
   temperature: z
     .preprocess((val) => (val === '' || val === undefined ? undefined : Number(val)), z.number().min(0.0).max(2.0).optional()),
   maxTokens: z
@@ -47,21 +48,42 @@ export function CreateConversationDialog({
   currentCount = 0,
 }) {
   const isAtLimit = currentCount >= MAX_CONVERSATIONS;
-  const { data: models = [], isLoading: isLoadingModels } = useModels();
+  const { data: providers = [], isLoading: isLoadingProviders } = useProviders();
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   const {
     register,
     handleSubmit,
     reset,
+    setValue,
     watch,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(schema),
-    defaultValues: { title: '', modelName: '', temperature: 0.7, maxTokens: '', promptTemplate: '' },
+    defaultValues: { title: '', provider: '', model: '', temperature: 0.7, maxTokens: '', promptTemplate: '' },
   });
 
+  const selectedProvider = watch('provider');
   const tempVal = watch('temperature');
+
+  const { data: models = [], isLoading: isLoadingModels } = useProviderModels(selectedProvider);
+
+  // Tự động chọn Provider đầu tiên khi providers khả dụng và open
+  useEffect(() => {
+    if (open && providers.length > 0 && !selectedProvider) {
+      const activeProviders = providers.filter(p => p.enabled);
+      if (activeProviders.length > 0) {
+        setValue('provider', activeProviders[0].id);
+      }
+    }
+  }, [open, providers, selectedProvider, setValue]);
+
+  // Reset model khi provider thay đổi
+  useEffect(() => {
+    if (open && selectedProvider) {
+      setValue('model', '');
+    }
+  }, [open, selectedProvider, setValue]);
 
   // Reset form mỗi khi dialog đóng
   useEffect(() => {
@@ -75,7 +97,8 @@ export function CreateConversationDialog({
     if (isAtLimit) return;
     const payload = { 
       title: data.title,
-      modelName: data.modelName || undefined,
+      provider: data.provider,
+      model: data.model || undefined,
       temperature: data.temperature !== undefined ? data.temperature : undefined,
       maxTokens: data.maxTokens !== undefined ? data.maxTokens : undefined,
       promptTemplate: data.promptTemplate || undefined,
@@ -117,6 +140,48 @@ export function CreateConversationDialog({
               )}
             </div>
 
+            {/* Chọn nhà cung cấp AI */}
+            <div>
+              <label
+                htmlFor="create-conversation-provider"
+                className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+              >
+                <Bot className="h-3.5 w-3.5" />
+                AI Provider / Nhà cung cấp
+              </label>
+              <div className="relative">
+                <select
+                  id="create-conversation-provider"
+                  {...register('provider')}
+                  disabled={isLoadingProviders}
+                  className="w-full appearance-none rounded-md border border-input bg-background px-3 py-2 pr-8 text-sm text-foreground shadow-sm transition-colors focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20 disabled:opacity-50"
+                >
+                  <option value="" disabled hidden>Chọn nhà cung cấp...</option>
+                  {isLoadingProviders ? (
+                    <option disabled>Đang tải nhà cung cấp...</option>
+                  ) : (
+                    providers
+                      .filter((p) => p.enabled)
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.displayName}
+                        </option>
+                      ))
+                  )}
+                </select>
+                <div className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center">
+                  {isLoadingProviders ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+                  )}
+                </div>
+              </div>
+              {errors.provider && (
+                <p className="mt-1 text-xs text-destructive">{errors.provider.message}</p>
+              )}
+            </div>
+
             {/* Chọn mô hình */}
             <div>
               <label
@@ -129,11 +194,11 @@ export function CreateConversationDialog({
               <div className="relative">
                 <select
                   id="create-conversation-model"
-                  {...register('modelName')}
-                  disabled={isLoadingModels}
+                  {...register('model')}
+                  disabled={!selectedProvider || isLoadingModels}
                   className="w-full appearance-none rounded-md border border-input bg-background px-3 py-2 pr-8 text-sm text-foreground shadow-sm transition-colors focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20 disabled:opacity-50"
                 >
-                  <option value="">Mặc định (qwen3:8b)</option>
+                  <option value="">Mặc định của nhà cung cấp</option>
                   {isLoadingModels ? (
                     <option disabled>Đang tải mô hình...</option>
                   ) : (

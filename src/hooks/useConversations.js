@@ -94,12 +94,26 @@ export function useConversations() {
 }
 
 /**
- * Custom hook lấy danh sách các mô hình Ollama khả dụng
+ * Custom hook lấy danh sách các AI Providers đang hoạt động
  */
-export function useModels() {
+export function useProviders() {
   return useQuery({
-    queryKey: ['models'],
-    queryFn: conversationApi.getModels,
+    queryKey: ['providers'],
+    queryFn: conversationApi.getProviders,
+    staleTime: 10 * 60_000, // 10 phút
+    retry: 1,
+  });
+}
+
+/**
+ * Custom hook lấy danh sách các mô hình khả dụng theo Provider
+ * @param {string} provider - Tên provider
+ */
+export function useProviderModels(provider) {
+  return useQuery({
+    queryKey: ['provider-models', provider],
+    queryFn: () => conversationApi.getProviderModels(provider),
+    enabled: !!provider,
     staleTime: 5 * 60_000, // 5 phút
     retry: 1,
   });

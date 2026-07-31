@@ -11,7 +11,7 @@ export const getConversations = async () => {
 
 /**
  * Tạo conversation mới
- * @param {{ title: string, modelName?: string, temperature?: number, maxTokens?: number, promptTemplate?: string }} payload
+ * @param {{ title: string, provider: string, model?: string, temperature?: number, maxTokens?: number, promptTemplate?: string }} payload
  * @returns {Promise<Object>} Conversation vừa tạo
  */
 export const createConversation = async (payload) => {
@@ -22,7 +22,7 @@ export const createConversation = async (payload) => {
 /**
  * Cập nhật cuộc trò chuyện (tiêu đề, cấu hình, mô hình AI)
  * @param {string|number} id - Conversation ID
- * @param {{ title: string, modelName?: string, temperature?: number, maxTokens?: number, promptTemplate?: string }} payload
+ * @param {{ title: string, provider?: string, model?: string, temperature?: number, maxTokens?: number, promptTemplate?: string }} payload
  * @returns {Promise<Object>} Conversation sau khi cập nhật
  */
 export const updateConversation = async (id, payload) => {
@@ -31,11 +31,22 @@ export const updateConversation = async (id, payload) => {
 };
 
 /**
- * Lấy danh sách các mô hình Ollama đang có sẵn trên máy chủ
+ * Lấy danh sách các AI Providers đang hoạt động
+ * @returns {Promise<Array<{ id: string, displayName: string, enabled: boolean }>>} Danh sách AI Providers
+ */
+export const getProviders = async () => {
+  const response = await axiosInstance.get('/api/v1/ai/providers');
+  return response.data?.data ?? response.data;
+};
+
+/**
+ * Lấy danh sách các models khả dụng theo Provider
+ * @param {string} provider - Tên provider (ví dụ: OLLAMA, GEMINI)
  * @returns {Promise<string[]>} Danh sách mô hình
  */
-export const getModels = async () => {
-  const response = await axiosInstance.get('/api/v1/models');
+export const getProviderModels = async (provider) => {
+  if (!provider) return [];
+  const response = await axiosInstance.get(`/api/v1/ai/providers/${provider}/models`);
   return response.data?.data ?? response.data;
 };
 

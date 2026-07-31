@@ -28,7 +28,11 @@ axiosInstance.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('accessToken');
     if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
+      if (config.headers.set) {
+        config.headers.set('Authorization', `Bearer ${token}`);
+      } else {
+        config.headers['Authorization'] = `Bearer ${token}`;
+      }
     }
     return config;
   },
@@ -52,12 +56,15 @@ axiosInstance.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    // Do not retry refresh requests if they fail with 401
-    if (originalRequest.url?.includes('/api/v1/auth/refresh')) {
-      localStorage.removeItem('accessToken');
-      localStorage.removeItem('refreshToken');
-      localStorage.removeItem('user');
-      window.dispatchEvent(new Event('auth:logout'));
+    // Do not attempt token refresh for any auth endpoints (login, register, logout, refresh)
+    if (originalRequest.url?.includes('/api/v1/auth/')) {
+      // If it's a refresh call specifically, clean up and logout
+      if (originalRequest.url?.includes('/api/v1/auth/refresh')) {
+        localStorage.removeItem('accessToken');
+        localStorage.removeItem('refreshToken');
+        localStorage.removeItem('user');
+        window.dispatchEvent(new Event('auth:logout'));
+      }
       return Promise.reject(error);
     }
 
@@ -70,7 +77,12 @@ axiosInstance.interceptors.response.use(
         failedQueue.push({ resolve, reject });
       })
         .then((token) => {
-          originalRequest.headers.Authorization = `Bearer ${token}`;
+          originalRequest._retry = true;
+          if (originalRequest.headers.set) {
+            originalRequest.headers.set('Authorization', `Bearer ${token}`);
+          } else {
+            originalRequest.headers['Authorization'] = `Bearer ${token}`;
+          }
           return axiosInstance(originalRequest);
         })
         .catch((err) => Promise.reject(err));
@@ -92,9 +104,11 @@ axiosInstance.interceptors.response.use(
 
     try {
       // Direct axios call to avoid request interceptor loop
-      const response = await axios.post(`${API_BASE_URL}/api/v1/auth/refresh`, {
-        refreshToken: storedRefreshToken,
-      });
+      const response = await axios.post(
+        `${API_BASE_URL}/api/v1/auth/refresh`,
+        { refreshToken: storedRefreshToken },
+        { headers: { 'Content-Type': 'application/json' } }
+      );
 
       const responseData = response.data?.data || response.data;
       const { accessToken: newAccessToken, refreshToken: newRefreshToken } = responseData;
@@ -108,8 +122,17 @@ axiosInstance.interceptors.response.use(
         localStorage.setItem('refreshToken', newRefreshToken);
       }
 
-      axiosInstance.defaults.headers.common.Authorization = `Bearer ${newAccessToken}`;
-      originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+      if (axiosInstance.defaults.headers.common.set) {
+        axiosInstance.defaults.headers.common.set('Authorization', `Bearer ${newAccessToken}`);
+      } else {
+        axiosInstance.defaults.headers.common['Authorization'] = `Bearer ${newAccessToken}`;
+      }
+
+      if (originalRequest.headers.set) {
+        originalRequest.headers.set('Authorization', `Bearer ${newAccessToken}`);
+      } else {
+        originalRequest.headers['Authorization'] = `Bearer ${newAccessToken}`;
+      }
 
       processQueue(null, newAccessToken);
       return axiosInstance(originalRequest);
