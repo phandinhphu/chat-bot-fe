@@ -1,7 +1,14 @@
 import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { deleteDocument, getDocuments, uploadDocument } from '../api/documentApi';
+import {
+  deleteDocument,
+  getDocuments,
+  reindexConversationDocuments,
+  reindexDocument,
+  uploadDocument,
+  uploadDocumentsBatch,
+} from '../api/documentApi';
 import { POLL_INTERVAL_MS } from '../utils/constants';
 
 /**
@@ -99,6 +106,42 @@ export function useDocuments(conversationId) {
         } else {
           toast.error(message || 'Upload thất bại');
         }
+      } else if (status === 409) {
+        toast.error(message || 'Tài liệu đã tồn tại trong cuộc trò chuyện này');
+      } else if (status === 403) {
+        toast.error('Bạn không có quyền thực hiện thao tác này');
+      } else {
+        toast.error(message || 'Có lỗi xảy ra khi upload tài liệu');
+      }
+    },
+  });
+
+  // ─── Batch upload mutation ───────────────────────────────────────────────────
+  const batchUploadMutation = useMutation({
+    mutationFn: ({ files, onProgress }) =>
+      uploadDocumentsBatch(conversationId, files, onProgress),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey });
+    },
+    onError: (error) => {
+      const status = error?.response?.status;
+      const message = error?.response?.data?.message || '';
+
+      if (status === 400) {
+        if (message.toLowerCase().includes('size')) {
+          toast.error('Một hoặc nhiều file vượt quá giới hạn 10 MB');
+        } else if (
+          message.toLowerCase().includes('format') ||
+          message.toLowerCase().includes('type')
+        ) {
+          toast.error('Có file không đúng định dạng. Chỉ chấp nhận PDF, DOCX, TXT, PNG, JPG, JPEG');
+        } else if (message.toLowerCase().includes('limit')) {
+          toast.error('Conversation đã đạt giới hạn tài liệu');
+        } else {
+          toast.error(message || 'Upload thất bại');
+        }
+      } else if (status === 409) {
+        toast.error(message || 'Một hoặc nhiều tài liệu đã tồn tại trong cuộc trò chuyện này');
       } else if (status === 403) {
         toast.error('Bạn không có quyền thực hiện thao tác này');
       } else {
@@ -121,11 +164,54 @@ export function useDocuments(conversationId) {
     },
   });
 
+  // ─── Re-index document mutation ──────────────────────────────────────────────
+  const reindexMutation = useMutation({
+    mutationFn: (documentId) => reindexDocument(documentId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey });
+      toast.success('Đã bắt đầu đánh mục lại tài liệu');
+    },
+    onError: (error) => {
+      const status = error?.response?.status;
+      const message = error?.response?.data?.message;
+      if (status === 400) {
+        toast.error(message || 'Tài liệu đang được xử lý, vui lòng chờ');
+      } else if (status === 403) {
+        toast.error('Bạn không có quyền thực hiện thao tác này');
+      } else {
+        toast.error(message || 'Có lỗi xảy ra khi đánh mục lại tài liệu');
+      }
+    },
+  });
+
+  // ─── Re-index all documents mutation ─────────────────────────────────────────
+  const reindexAllMutation = useMutation({
+    mutationFn: () => reindexConversationDocuments(conversationId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey });
+      toast.success('Đã bắt đầu đánh mục lại tất cả tài liệu');
+    },
+    onError: (error) => {
+      const status = error?.response?.status;
+      const message = error?.response?.data?.message;
+      if (status === 400) {
+        toast.error(message || 'Có tài liệu đang được xử lý, vui lòng chờ');
+      } else if (status === 403) {
+        toast.error('Bạn không có quyền thực hiện thao tác này');
+      } else {
+        toast.error(message || 'Có lỗi xảy ra khi đánh mục lại tài liệu');
+      }
+    },
+  });
+
   return {
     documents,
     isLoading,
     isError,
     uploadMutation,
+    batchUploadMutation,
     deleteMutation,
+    reindexMutation,
+    reindexAllMutation,
   };
 }

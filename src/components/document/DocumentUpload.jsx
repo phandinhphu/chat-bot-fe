@@ -4,41 +4,56 @@ import { useDropzone } from 'react-dropzone';
 import { toast } from 'sonner';
 import {
   ALLOWED_MIME_TYPES,
+  MAX_FILES_PER_CONVERSATION,
   MAX_FILE_SIZE_BYTES,
   MAX_FILE_SIZE_MB,
 } from '../../utils/constants';
 
 /**
  * Dropzone để upload tài liệu vào một conversation.
+ * Hỗ trợ upload đơn lẻ (1 file) hoặc nhiều file cùng lúc (batch).
  *
  * @param {{
  *   uploadMutation: object,
+ *   batchUploadMutation: object,
  *   documentCount: number,
  * }} props
  */
-export default function DocumentUpload({ uploadMutation, documentCount }) {
+export default function DocumentUpload({ uploadMutation, batchUploadMutation, documentCount }) {
   const [uploadProgress, setUploadProgress] = useState(null); // null = không có upload đang chạy
-  const isDisabled = documentCount >= 10 || uploadMutation.isPending;
+  const [uploadingCount, setUploadingCount] = useState(null); // số file đang upload (1 = đơn lẻ)
+
+  const remainingSlots = Math.max(0, MAX_FILES_PER_CONVERSATION - documentCount);
+  const isDisabled =
+    remainingSlots === 0 ||
+    uploadMutation.isPending ||
+    batchUploadMutation.isPending;
 
   const handleUpload = useCallback(
-    (file) => {
+    (files) => {
       setUploadProgress(0);
-      uploadMutation.mutate(
-        {
-          file,
-          onProgress: (evt) => {
-            if (evt.total) {
-              const pct = Math.round((evt.loaded / evt.total) * 100);
-              setUploadProgress(pct);
-            }
-          },
-        },
-        {
-          onSettled: () => setUploadProgress(null),
+      setUploadingCount(files.length);
+
+      const onProgress = (evt) => {
+        if (evt.total) {
+          const pct = Math.round((evt.loaded / evt.total) * 100);
+          setUploadProgress(pct);
         }
-      );
+      };
+
+      const onSettled = () => {
+        setUploadProgress(null);
+        setUploadingCount(null);
+      };
+
+      // 1 file → API đơn lẻ; nhiều file → API batch
+      if (files.length === 1) {
+        uploadMutation.mutate({ file: files[0], onProgress }, { onSettled });
+      } else {
+        batchUploadMutation.mutate({ files, onProgress }, { onSettled });
+      }
     },
-    [uploadMutation]
+    [uploadMutation, batchUploadMutation]
   );
 
   const onDrop = useCallback(
@@ -54,26 +69,25 @@ export default function DocumentUpload({ uploadMutation, documentCount }) {
         } else {
           toast.error('File không hợp lệ');
         }
-        return;
       }
 
       if (acceptedFiles.length === 0) return;
 
-      const file = acceptedFiles[0];
-
-      // Double-check client-side MIME type
-      if (!ALLOWED_MIME_TYPES.includes(file.type)) {
-        toast.error('Định dạng không hỗ trợ. Chỉ chấp nhận PDF, DOCX, TXT, PNG, JPG, JPEG');
-        return;
+      // Double-check client-side MIME type & size, bỏ qua các file không hợp lệ
+      const validFiles = acceptedFiles.filter(
+        (file) =>
+          ALLOWED_MIME_TYPES.includes(file.type) && file.size <= MAX_FILE_SIZE_BYTES
+      );
+      const invalidCount = acceptedFiles.length - validFiles.length;
+      if (invalidCount > 0) {
+        toast.error(
+          `${invalidCount} file bị bỏ qua do sai định dạng hoặc vượt quá ${MAX_FILE_SIZE_MB} MB`
+        );
       }
 
-      // Double-check size
-      if (file.size > MAX_FILE_SIZE_BYTES) {
-        toast.error(`File vượt quá giới hạn ${MAX_FILE_SIZE_MB} MB`);
-        return;
-      }
+      if (validFiles.length === 0) return;
 
-      handleUpload(file);
+      handleUpload(validFiles);
     },
     [handleUpload]
   );
@@ -88,9 +102,9 @@ export default function DocumentUpload({ uploadMutation, documentCount }) {
       'image/jpeg': ['.jpg', '.jpeg'],
     },
     maxSize: MAX_FILE_SIZE_BYTES,
-    maxFiles: 1,
+    maxFiles: Math.max(1, remainingSlots),
     disabled: isDisabled,
-    multiple: false,
+    multiple: true,
   });
 
   // ─── Đang upload → hiển thị progress ──────────────────────────────────────
@@ -101,7 +115,7 @@ export default function DocumentUpload({ uploadMutation, documentCount }) {
           <div className="flex items-center justify-between text-xs text-muted-foreground">
             <span className="flex items-center gap-1.5">
               <span className="h-3 w-3 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-              Đang upload...
+              Đang upload{uploadingCount > 1 ? ` ${uploadingCount} file` : ''}...
             </span>
             <span className="font-medium text-foreground">{uploadProgress}%</span>
           </div>
@@ -116,14 +130,14 @@ export default function DocumentUpload({ uploadMutation, documentCount }) {
     );
   }
 
-  // ─── Đã đủ 10 files ────────────────────────────────────────────────────────
-  if (documentCount >= 10) {
+  // ─── Đã đủ số files ────────────────────────────────────────────────────────
+  if (documentCount >= MAX_FILES_PER_CONVERSATION) {
     return (
       <div className="px-3 py-2">
         <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-800 dark:bg-amber-900/20">
           <FileWarning className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
           <p className="text-xs text-amber-700 dark:text-amber-400">
-            Đã đạt giới hạn 10 tài liệu
+            Đã đạt giới hạn {MAX_FILES_PER_CONVERSATION} tài liệu
           </p>
         </div>
       </div>
@@ -173,7 +187,8 @@ export default function DocumentUpload({ uploadMutation, documentCount }) {
                 {isDragActive ? 'Thả file vào đây' : 'Kéo thả hoặc click để chọn'}
               </p>
               <p className="text-[11px] text-muted-foreground">
-                PDF, DOCX, TXT, PNG, JPG, JPEG · Tối đa {MAX_FILE_SIZE_MB} MB
+                PDF, DOCX, TXT, PNG, JPG, JPEG · Tối đa {MAX_FILE_SIZE_MB} MB/file ·{' '}
+                {remainingSlots} file còn lại
               </p>
             </div>
           </>

@@ -51,3 +51,45 @@ export const getDocumentSummary = (documentId) =>
   axiosInstance
     .get(`/api/v1/documents/${documentId}/summary`)
     .then((res) => res.data);
+
+/**
+ * Upload nhiều tài liệu cùng lúc (batch) vào một conversation.
+ * Uses multipart/form-data — do NOT set Content-Type manually.
+ *
+ * @param {string|number} conversationId
+ * @param {File[]} files
+ * @param {(progressEvent: import('axios').AxiosProgressEvent) => void} [onProgress]
+ */
+export const uploadDocumentsBatch = (conversationId, files, onProgress) => {
+  const formData = new FormData();
+  files.forEach((file) => formData.append('files', file));
+
+  return axiosInstance
+    .post(`/api/v1/conversations/${conversationId}/documents/batch`, formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+      onUploadProgress: onProgress,
+    })
+    .then((res) => res.data);
+};
+
+/**
+ * Chạy lại quy trình RAG (re-index) cho một tài liệu.
+ *
+ * @param {string|number} documentId
+ */
+export const reindexDocument = (documentId) =>
+  axiosInstance
+    .post(`/api/v1/documents/${documentId}/reindex`)
+    .then((res) => res.data);
+
+/**
+ * Chạy lại quy trình RAG (re-index) cho toàn bộ tài liệu trong một conversation.
+ *
+ * @param {string|number} conversationId
+ */
+export const reindexConversationDocuments = (conversationId) =>
+  axiosInstance
+    .post(`/api/v1/conversations/${conversationId}/documents/reindex`)
+    .then((res) => res.data);

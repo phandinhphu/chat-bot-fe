@@ -1,6 +1,12 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronDown, ChevronUp, FileStack } from 'lucide-react';
+import { ChevronDown, ChevronUp, FileStack, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '../ui/tooltip';
 import { useDocuments } from '../../hooks/useDocuments';
 import DocumentItem from './DocumentItem';
 import DocumentUpload from './DocumentUpload';
@@ -46,36 +52,70 @@ function EmptyDocuments() {
  */
 export default function DocumentPanel({ conversationId }) {
   const [isOpen, setIsOpen] = useState(true);
-  const { documents, isLoading, uploadMutation, deleteMutation } =
-    useDocuments(conversationId);
-  
+  const {
+    documents,
+    isLoading,
+    uploadMutation,
+    batchUploadMutation,
+    deleteMutation,
+    reindexMutation,
+    reindexAllMutation,
+  } = useDocuments(conversationId);
+
   const count = documents?.data?.length;
+  const hasFailedDocument = documents?.data?.some((d) => d.status === 'FAILED');
 
   return (
     <div className="border-b border-border bg-background/50 backdrop-blur-sm">
       {/* ─── Header ────────────────────────────────────────────────────────── */}
-      <button
-        id="document-panel-toggle"
-        aria-label={isOpen ? 'Thu gọn panel tài liệu' : 'Mở panel tài liệu'}
-        aria-expanded={isOpen}
-        onClick={() => setIsOpen((v) => !v)}
-        className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-muted/40 transition-colors"
-      >
-        <div className="flex items-center gap-2">
-          <FileStack className="h-4 w-4 text-muted-foreground shrink-0" />
-          <span className="text-sm font-medium text-foreground">
-            Tài liệu
-          </span>
-          <span className="rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-            {count}/10
-          </span>
-        </div>
-        {isOpen ? (
-          <ChevronUp className="h-4 w-4 text-muted-foreground" />
-        ) : (
-          <ChevronDown className="h-4 w-4 text-muted-foreground" />
+      <div className="flex items-center">
+        <button
+          id="document-panel-toggle"
+          aria-label={isOpen ? 'Thu gọn panel tài liệu' : 'Mở panel tài liệu'}
+          aria-expanded={isOpen}
+          onClick={() => setIsOpen((v) => !v)}
+          className="flex flex-1 items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-muted/40 transition-colors"
+        >
+          <div className="flex items-center gap-2">
+            <FileStack className="h-4 w-4 text-muted-foreground shrink-0" />
+            <span className="text-sm font-medium text-foreground">
+              Tài liệu
+            </span>
+            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+              {count}/10
+            </span>
+          </div>
+          {isOpen ? (
+            <ChevronUp className="h-4 w-4 text-muted-foreground" />
+          ) : (
+            <ChevronDown className="h-4 w-4 text-muted-foreground" />
+          )}
+        </button>
+
+        {/* Re-index all button — chỉ hiện khi có document FAILED */}
+        {hasFailedDocument && (
+          <TooltipProvider delayDuration={300}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  id="reindex-all-documents"
+                  aria-label="Đánh mục lại tất cả tài liệu"
+                  onClick={() => reindexAllMutation.mutate()}
+                  disabled={reindexAllMutation.isPending}
+                  className="shrink-0 rounded-md p-2 text-muted-foreground hover:bg-primary/10 hover:text-primary transition-colors disabled:pointer-events-none disabled:opacity-40"
+                >
+                  <RotateCcw
+                    className={`h-4 w-4 ${reindexAllMutation.isPending ? 'animate-spin' : ''}`}
+                  />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                <p className="text-xs font-normal">Đánh mục lại tất cả tài liệu thất bại</p>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
         )}
-      </button>
+      </div>
 
       {/* ─── Collapsible body ──────────────────────────────────────────────── */}
       <AnimatePresence initial={false}>
@@ -91,6 +131,7 @@ export default function DocumentPanel({ conversationId }) {
             {/* Upload zone */}
             <DocumentUpload
               uploadMutation={uploadMutation}
+              batchUploadMutation={batchUploadMutation}
               documentCount={count}
             />
 
@@ -110,7 +151,11 @@ export default function DocumentPanel({ conversationId }) {
                       exit={{ opacity: 0, x: -8 }}
                       transition={{ duration: 0.15 }}
                     >
-                      <DocumentItem doc={doc} deleteMutation={deleteMutation} />
+                      <DocumentItem
+                        doc={doc}
+                        deleteMutation={deleteMutation}
+                        reindexMutation={reindexMutation}
+                      />
                     </motion.div>
                   ))}
                 </AnimatePresence>

@@ -1,4 +1,4 @@
-import { AlertTriangle, File, FileText, FileType, Image, Sparkles, Trash2 } from 'lucide-react';
+import { AlertTriangle, File, FileText, FileType, Image, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { formatDate } from '../../utils/formatDate';
 import { formatFileSize } from '../../utils/formatFileSize';
@@ -43,13 +43,15 @@ function getIsTakingTooLong(doc) {
 /**
  * Hiển thị thông tin một tài liệu trong danh sách.
  *
- * @param {{ doc: object, deleteMutation: object }} props
+ * @param {{ doc: object, deleteMutation: object, reindexMutation: object }} props
  */
-export default function DocumentItem({ doc, deleteMutation }) {
+export default function DocumentItem({ doc, deleteMutation, reindexMutation }) {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [summaryDialogOpen, setSummaryDialogOpen] = useState(false);
   const isTakingTooLong = getIsTakingTooLong(doc);
   const isReady = doc.status === 'READY';
+  const isFailed = doc.status === 'FAILED';
+  const isReindexing = reindexMutation.isPending && reindexMutation.variables === doc.id;
 
   return (
     <>
@@ -93,6 +95,30 @@ export default function DocumentItem({ doc, deleteMutation }) {
 
         {/* Action buttons */}
         <div className="flex shrink-0 items-center gap-0.5">
+          {/* Re-index button — chỉ hiện khi FAILED */}
+          {isFailed && (
+            <TooltipProvider delayDuration={300}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    id={`reindex-doc-${doc.id}`}
+                    aria-label="Đánh mục lại tài liệu"
+                    onClick={() => reindexMutation.mutate(doc.id)}
+                    disabled={isReindexing}
+                    className="shrink-0 rounded-md p-1.5 text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-primary/10 hover:text-primary transition-all focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+                  >
+                    <RotateCcw
+                      className={`h-3.5 w-3.5 ${isReindexing ? 'animate-spin' : ''}`}
+                    />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="left">
+                  <p>Đánh mục lại tài liệu</p>
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          )}
+
           {/* Summary button — chỉ hiện khi READY */}
           {isReady && (
             <TooltipProvider delayDuration={300}>
